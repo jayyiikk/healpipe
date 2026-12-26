@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 from healpipe.pipeline import run_medallion_pipeline
-from healpipe.viz.charts import generate_all_charts
+from healpipe.streaming import replay_dlq, run_streaming_650k_pipeline
+from healpipe.viz.charts import generate_all_charts, plot_streaming_650k
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -25,6 +26,21 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     run.add_argument("--ollama-model", default="llama3.2")
     run.add_argument("--no-ollama", action="store_true", help="Skip Ollama probe and run pure ML fallback")
+
+    stream = sub.add_parser("stream-650k", help="Run O(1)-RAM streaming Lakehouse pipeline on 650,000 real Yelp rows")
+    stream.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+    stream.add_argument("--lakehouse-dir", type=Path, default=Path("data/lakehouse"))
+    stream.add_argument("--report-out", type=Path, default=Path("data/streaming_650k_report.json"))
+    stream.add_argument("--prom-out", type=Path, default=Path("data/healpipe_metrics.prom"))
+    stream.add_argument("--contract", type=Path, default=Path("contracts/yelp_silver_contract.yaml"))
+    stream.add_argument("--fig-dir", type=Path, default=Path("docs/figures"))
+    stream.add_argument("--batch-size", type=int, default=50_000)
+    stream.add_argument("--max-rows", type=int, default=None)
+
+    dlq_cmd = sub.add_parser("replay-dlq", help="Inspect and replay quarantined DLQ records into Silver")
+    dlq_cmd.add_argument("--dlq-path", type=Path, default=Path("data/lakehouse/dlq_650k/part-000.parquet"))
+    dlq_cmd.add_argument("--silver-out", type=Path, default=Path("data/lakehouse/silver_replayed/part-000.parquet"))
+    dlq_cmd.add_argument("--patch-text", default=None)
 
     args = parser.parse_args(argv)
 
@@ -70,6 +86,43 @@ def main(argv: list[str] | None = None) -> int:
                 f"{p.throughput_rows_per_s:,.1f} | {p.peak_ram_mb:.1f} |"
             )
         print("\nGenerated charts:", ", ".join(str(f) for f in figs))
+        return 0
+
+    if args.command == "stream-650k":
+        rep = run_streaming_650k_pipeline(
+            raw_dir=args.raw_dir,
+            lakehouse_dir=args.lakehouse_dir,
+            report_out=args.report_out,
+            prom_out=args.prom_out,
+            contract_path=args.contract,
+            batch_size=args.batch_size,
+            max_rows=args.max_rows,
+        )
+        fig_path = plot_streaming_650k(rep, args.fig_dir / "04_streaming_650k_scalability.png")
+        gt = rep["ground_truth_eval"]
+        sm = rep["sentiment_metrics"]
+        cc = rep["contract_check"]
+        print(
+            f"Streaming 650k Complete | Bronze={rep['total_bronze_rows']:,} -> Silver={rep['silver_rows']:,} | "
+            f"DLQ={rep['dlq_rows']:,} | Wall={rep['total_wall_s']}s ({rep['overall_throughput_rps']:,.1f} rows/s) | "
+            f"Peak RAM={rep['peak_ram_mb']} MB"
+        )
+        print(
+            f"Contract '{cc['contract_name']}': {'PASSED' if cc['passed'] else 'FAILED'} | "
+            f"Tier-1 Exact={gt['tier1_rating_exact_acc']:.1%} | "
+            f"Tier-2 Polarity={gt['tier2_semantic_polarity_acc']:.1%} (±1★={gt['tier2_semantic_within_1_star_acc']:.1%}) | "
+            f"DLQ Recall={gt['dlq_recall_on_unrecoverable']:.1%}"
+        )
+        print(
+            f"Held-Out Sentiment (n={sm['eval_split_size']:,}): "
+            f"Acc={sm['held_out_accuracy']:.1%} | Macro-F1={sm['held_out_macro_f1']:.4f}"
+        )
+        print(f"Chart: {fig_path} | Prometheus: {args.prom_out}")
+        return 0
+
+    if args.command == "replay-dlq":
+        res = replay_dlq(args.dlq_path, args.silver_out, patch_text=args.patch_text)
+        print(f"DLQ Replay: {res}")
         return 0
 
     return 1

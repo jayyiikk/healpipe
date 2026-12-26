@@ -99,3 +99,36 @@ def test_airflow_3_dag_syntax_and_taskflow_structure():
     assert "diagnose_and_heal_chunk" in func_names
     assert "health_sla_gate" in func_names
     assert ".expand(" in source
+
+
+def test_yaml_contract_prometheus_export_and_dlq_replay(tmp_path: Path):
+    from healpipe.quality.contract import evaluate_contract, export_prometheus_metrics
+    from healpipe.streaming import replay_dlq
+
+    contract = Path(__file__).resolve().parents[1] / "contracts" / "yelp_silver_contract.yaml"
+    fake_report = {
+        "total_bronze_rows": 1000,
+        "silver_rows": 980,
+        "dlq_rows": 20,
+        "dq_score_before": 50.0,
+        "dq_score_after": 100.0,
+        "overall_throughput_rps": 5000.0,
+        "sentiment_metrics": {"held_out_accuracy": 0.78},
+    }
+    res = evaluate_contract(contract, fake_report)
+    assert res.passed
+    assert res.violations == []
+
+    prom_file = export_prometheus_metrics(fake_report, tmp_path / "metrics.prom")
+    prom_txt = prom_file.read_text(encoding="utf-8")
+    assert "healpipe_silver_rows_total 980" in prom_txt
+
+    dlq_path = tmp_path / "dlq.parquet"
+    pd.DataFrame(
+        [
+            {"review_id": "r1", "raw_stars": "5", "raw_text": "", "dlq_reason": "missing_text"},
+            {"review_id": "r2", "raw_stars": "4", "raw_text": "N/A", "dlq_reason": "short_text"},
+        ]
+    ).to_parquet(dlq_path, index=False)
+    rep = replay_dlq(dlq_path, tmp_path / "silver_replayed.parquet", patch_text="Operator patched review text.")
+    assert rep == {"dlq_total": 2, "replayed": 2, "still_quarantined": 0}

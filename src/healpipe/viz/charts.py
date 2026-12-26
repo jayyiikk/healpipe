@@ -206,6 +206,54 @@ def plot_throughput_and_memory(report: PipelineHealthReport, out_path: Path) -> 
     return out_path
 
 
+def plot_streaming_650k(report_dict: dict, out_path: Path) -> Path:
+    _apply_style()
+    chunks = report_dict["chunk_telemetry"]
+    xs = [c["chunk"] for c in chunks]
+    tputs = [c["throughput_rps"] for c in chunks]
+    cur_rams = [c["current_ram_mb"] for c in chunks]
+    peak_rams = [c["peak_ram_mb"] for c in chunks]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.9), dpi=220)
+    fig.patch.set_facecolor(BG)
+
+    ax1.plot(xs, tputs, marker="o", color=FOREST, lw=2.3, ms=6.0, label="Chunk Throughput (rows/s)")
+    ax1.axhline(
+        report_dict["overall_throughput_rps"],
+        color=TERRACOTTA,
+        ls="--",
+        lw=1.5,
+        label=f"Overall Mean ({report_dict['overall_throughput_rps']:,.0f} rows/s)",
+    )
+    ax1.set_title("Sustained Streaming Throughput (50k-Row Micro-Batches)", fontsize=10.8, pad=10)
+    ax1.set_xlabel("Streaming Micro-Batch Index (50,000 rows each)")
+    ax1.set_ylabel("Throughput (rows / second)")
+    ax1.legend(loc="lower right", frameon=True, facecolor=PANEL, edgecolor=GRID, fontsize=8.8)
+    ax1.grid(True)
+
+    ax2.plot(xs, cur_rams, marker="o", color=SLATE, lw=2.2, ms=5.5, label="Live Traced Heap (MB)")
+    ax2.plot(xs, peak_rams, marker="s", color=TERRACOTTA, lw=2.0, ls="--", ms=5.0, label="Cumulative Peak RAM (MB)")
+    ax2.set_title("Bounded O(1) Memory Footprint Across 650k+ Rows", fontsize=10.8, pad=10)
+    ax2.set_xlabel("Streaming Micro-Batch Index (50,000 rows each)")
+    ax2.set_ylabel("Traced Python Memory (MB)")
+    ax2.set_ylim(0, max(peak_rams) * 1.25)
+    ax2.legend(loc="lower right", frameon=True, facecolor=PANEL, edgecolor=GRID, fontsize=8.8)
+    ax2.grid(True)
+
+    fig.suptitle(
+        f"HealPipe V2 Out-of-Core Streaming — {report_dict['total_bronze_rows']:,} Real Yelp Rows "
+        f"in {report_dict['total_wall_s']:.1f}s (Peak {report_dict['peak_ram_mb']:.0f} MB)",
+        fontsize=12.4,
+        fontweight="bold",
+        y=0.98,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=220)
+    plt.close(fig)
+    return out_path
+
+
 def generate_all_charts(report: PipelineHealthReport, fig_dir: Path) -> list[Path]:
     return [
         plot_dq_and_healing(report, fig_dir / "01_dq_diagnosis_and_healing.png"),
