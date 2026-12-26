@@ -84,6 +84,7 @@ To demonstrate constant-memory streaming beyond single-batch DataFrames, `healpi
 | **Ground-Truth Healing Accuracy** | Tier-1 Exact **`100.0%`** · Tier-2 Polarity **`72.0%`** (**`89.5%`** ±1★) · DLQ Recall **`100.0%`** |
 | **Held-Out Sentiment (`n = 99,364` unseen reviews)** | **`79.6%` Accuracy** · **`0.6968` Macro-F1** |
 | **Observability & Operations** | Exports Prometheus OpenMetrics (`data/healpipe_metrics.prom`) + operator **`healpipe replay-dlq`** CLI |
+| **DuckDB 2.0.1 OLAP SQL (`healpipe query-gold`)** | Partition-pruned high-conf negative scan (`49,288` rows) in **`4.89 ms`** · Star-vs-sentiment disagreement audit (`35,357` rows) in **`6.66 ms`** · Full 645k rollup in **`39.02 ms`** |
 
 ![Out-of-Core 650k Streaming Throughput and Bounded O(1) Memory](docs/figures/04_streaming_650k_scalability.png)
 

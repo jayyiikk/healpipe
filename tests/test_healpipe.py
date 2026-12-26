@@ -89,6 +89,13 @@ def test_dq_diagnosis_and_two_tier_self_healing_with_dlq(tmp_path: Path):
     assert sum(sent_res.partitions_written.values()) == len(res.silver_df)
     assert (gold_dir / "sentiment=positive" / "part-000.parquet").exists()
 
+    # Verify DuckDB OLAP SQL layer over Hive-partitioned Gold Parquet
+    from healpipe.analytics.duckdb_gold import run_gold_olap_queries
+
+    olap = run_gold_olap_queries(gold_dir)
+    total_olap_rows = sum(r["rows"] for r in olap["queries"]["q1_sentiment_rollup"]["rows"])
+    assert total_olap_rows == len(res.silver_df)
+
 
 def test_airflow_3_dag_syntax_and_taskflow_structure():
     dag_file = Path(__file__).resolve().parents[1] / "dags" / "yelp_self_healing_dag.py"

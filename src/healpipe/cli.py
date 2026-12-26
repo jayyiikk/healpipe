@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from healpipe.analytics.duckdb_gold import run_gold_olap_queries
 from healpipe.pipeline import run_medallion_pipeline
 from healpipe.streaming import replay_dlq, run_streaming_650k_pipeline
 from healpipe.viz.charts import generate_all_charts, plot_streaming_650k
@@ -41,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     dlq_cmd.add_argument("--dlq-path", type=Path, default=Path("data/lakehouse/dlq_650k/part-000.parquet"))
     dlq_cmd.add_argument("--silver-out", type=Path, default=Path("data/lakehouse/silver_replayed/part-000.parquet"))
     dlq_cmd.add_argument("--patch-text", default=None)
+
+    olap = sub.add_parser("query-gold", help="Run DuckDB OLAP SQL queries over Hive-partitioned Gold Parquet")
+    olap.add_argument("--gold-dir", type=Path, default=Path("data/lakehouse/gold_650k"))
+    olap.add_argument("--report-out", type=Path, default=Path("data/duckdb_olap_report.json"))
 
     args = parser.parse_args(argv)
 
@@ -123,6 +128,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "replay-dlq":
         res = replay_dlq(args.dlq_path, args.silver_out, patch_text=args.patch_text)
         print(f"DLQ Replay: {res}")
+        return 0
+
+    if args.command == "query-gold":
+        res = run_gold_olap_queries(args.gold_dir, report_out=args.report_out)
+        print(f"DuckDB {res['duckdb_version']} OLAP Queries on {res['gold_dir']}:")
+        for qname, qdata in res["queries"].items():
+            print(f"  {qname} ({qdata['latency_ms']} ms): {qdata['rows']}")
         return 0
 
     return 1
