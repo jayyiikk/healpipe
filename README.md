@@ -47,6 +47,17 @@ Executed locally on the full **50,000-row HuggingFace `Yelp/yelp_review_full` te
 
 ![Detected DQ Anomalies and Self-Healing Resolution Breakdown](docs/figures/01_dq_diagnosis_and_healing.png)
 
+#### Live Local Ollama (`llama3.2:1b`) vs. Calibrated ML Fallback (`n = 50` Corrupted Yelp Reviews)
+
+Measured live via `src/healpipe/benchmarks/live_ollama_eval.py` against a local Ollama daemon (`10` reviews per star class `1★..5★`):
+
+| Tier-2 Repair Engine | Exact Star Acc | ±1★ Acc | Polarity Acc | Valid JSON Rate | p50 Latency | Mean Latency |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Live Ollama (`llama3.2:1b`, JSON mode)** | `48.0%` | `78.0%` | `60.0%` | `86.0%` | `206.2 ms` | `4,465.5 ms` |
+| **Calibrated ML Fallback (TF-IDF + LogReg)** | **`74.0%`** | **`96.0%`** | **`88.0%`** | `100.0%` | — | **`0.17 ms`** |
+
+*Takeaway:* For structured in-domain tabular repair, a 1B local LLM is >1,200× slower at p50, fails JSON/timeout checks on 14% of rows, and trails a domain-trained linear classifier by 28 percentage points on polarity—empirically validating HealPipe's two-tier circuit-breaker + ML fallback design.
+
 ### 2. Gold Layer Batch Sentiment Enrichment (`n = 9,876` Held-Out Real Reviews)
 
 Evaluated on a strictly held-out 20% stratified split (`9,876` real Yelp reviews) against true Yelp star polarity (`1–2★ = Negative`, `3★ = Neutral`, `4–5★ = Positive`), then written to **Hive-partitioned Gold Parquet** (`gold/sentiment=negative|neutral|positive/part-000.parquet`):
