@@ -3,7 +3,7 @@
 [![HealPipe CI](https://github.com/jayyiikk/healpipe/actions/workflows/ci.yml/badge.svg)](https://github.com/jayyiikk/healpipe/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-An enterprise self-healing AI data pipeline combining **Apache Airflow 3.0** (`airflow.sdk` TaskFlow + Dynamic Task Mapping + Assets), **Ollama (`llama3.2`)** with circuit-breaker graceful degradation, a **Bronze → Silver/DLQ → Gold Hive-Partitioned Parquet Medallion Lakehouse**, and batch sentiment analysis verified on **50,400 real `Yelp/yelp_review_full` records**.
+A self-healing AI data pipeline combining **Apache Airflow 3.0** (`airflow.sdk` TaskFlow + Dynamic Task Mapping + Assets), **Ollama (`llama3.2`)** with circuit-breaker graceful degradation, a **Bronze → Silver/DLQ → Gold Hive-Partitioned Parquet Medallion Lakehouse**, and batch sentiment analysis benchmarked locally on **50,400 + 653,900 real `Yelp/yelp_review_full` records**.
 
 Traditional ETL jobs fail loudly on unexpected encoding corruption, stringified ratings, or missing fields—or worse, silently propagate garbage into downstream ML tables. `healpipe` diagnoses every Bronze record across six concrete anomaly classes, routes lossless mechanical fixes through a deterministic fast path (`<0.1 ms/row`), delegates ambiguous semantic repairs (missing/out-of-range star ratings) to local **Ollama (`llama3.2`)** with strict JSON output and automatic circuit-breaker fallback, enforces a **Pydantic v2 Silver contract** so an LLM can never hallucinate invalid rows, and quarantines truly unrecoverable records to a **Dead-Letter Queue (DLQ)**.
 
@@ -30,7 +30,7 @@ flowchart LR
 
 ## Verified 50,400-Row Real Yelp Benchmark (`python -m healpipe.cli run`)
 
-Executed end-to-end on the full **50,000-row HuggingFace `Yelp/yelp_review_full` test split** with an injected 8% production fault rate (`+400` duplicate rows → **`50,400` Bronze rows**) and a ground-truth audit log so every healing metric is mathematically verified.
+Executed locally on the full **50,000-row HuggingFace `Yelp/yelp_review_full` test split** with an injected 8% synthetic fault rate (`+400` duplicate rows → **`50,400` Bronze rows**) and a ground-truth audit log. **Note:** Ollama (`llama3.2`) LLM repair is implemented behind a circuit breaker; this benchmark ran with Ollama offline, exercising the calibrated ML fallback.
 
 ### 1. Data Quality Diagnosis & Two-Tier Self-Healing
 
@@ -72,7 +72,7 @@ Evaluated on a strictly held-out 20% stratified split (`9,876` real Yelp reviews
 
 ## V2 Out-of-Core Streaming Scale: `653,900` Real Yelp Rows (`python -m healpipe.cli stream-650k`)
 
-To prove constant-memory production scalability beyond single-batch DataFrames, `healpipe` streams the entire **650,000-row `Yelp/yelp_review_full` train Parquet** (`299.4 MB`) in 13 PyArrow `50,000`-row RecordBatches (`iter_batches`) using an out-of-core `HashingVectorizer` + incremental `SGDClassifier.partial_fit()` pipeline, writing streamed Bronze/Silver/DLQ and Hive-partitioned Gold Parquet directly to disk via `ParquetWriter`:
+To demonstrate constant-memory streaming beyond single-batch DataFrames, `healpipe` streams the entire **650,000-row `Yelp/yelp_review_full` train Parquet** (`299.4 MB`, with 6% synthetically injected faults) in 13 PyArrow `50,000`-row RecordBatches (`iter_batches`) using an out-of-core `HashingVectorizer` + incremental `SGDClassifier.partial_fit()` pipeline, writing streamed Bronze/Silver/DLQ and Hive-partitioned Gold Parquet directly to disk via `ParquetWriter` (using the ML fallback for semantic rating repair):
 
 | Metric | 650k Streaming Benchmark Result |
 | :--- | ---: |
@@ -91,7 +91,7 @@ To prove constant-memory production scalability beyond single-batch DataFrames, 
 
 ## Apache Airflow 3.0 + Ollama Docker Stack
 
-The repository includes a production **Airflow 3.0 DAG** ([dags/yelp_self_healing_dag.py](dags/yelp_self_healing_dag.py)) using `airflow.sdk` (`@dag`, `@task`, `Asset`) with **Dynamic Task Mapping (`.expand()`)** for parallel micro-batch healing and an automated **5% DLQ SLA gate**, plus a full `docker-compose.yml` running **Apache Airflow 3.0 + PostgreSQL 16 + Ollama (`llama3.2`)**:
+The repository includes an **Airflow 3.0 DAG** ([dags/yelp_self_healing_dag.py](dags/yelp_self_healing_dag.py)) using `airflow.sdk` (`@dag`, `@task`, `Asset`) with **Dynamic Task Mapping (`.expand()`)** for parallel micro-batch healing and an automated **5% DLQ SLA gate**, plus a `docker-compose.yml` running **Apache Airflow 3.0 + PostgreSQL 16 + Ollama (`llama3.2`)**:
 
 ```bash
 # 1. Start Airflow 3.0 + Postgres + Ollama (auto-pulls llama3.2)
